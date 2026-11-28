@@ -118,7 +118,7 @@
 
 ## Get playing in 3 steps
 
-**1. Download** &nbsp; Get `ttt2_setup.exe` from the [latest release](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc/releases/latest).
+**1. Download** &nbsp; Get `ttt2_setup.exe` from the [latest release](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc/releases/latest). Chinese users can also download Tekken Tag Tournament 2 for PC from [FossNest](https://fossnest.org/zh-CN/repo/shihabal3amri/tekken-tag-tournament-2-pc), which provides a Chinese introduction and download mirrors.
 
 **2. Point it at your game** &nbsp; Choose your disc image of *Tekken Tag Tournament 2 (USA, Europe)*
 and its *Title Update 3*. The installer checks them, builds the PC version and prepares the
