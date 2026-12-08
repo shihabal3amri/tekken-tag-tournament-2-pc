@@ -370,6 +370,10 @@ the game.
 Saves, profiles and settings are in <code>%LOCALAPPDATA%\TTT2Recomp</code>. To uninstall, use
 <b>Settings → Apps → Installed apps</b>. Your saves are kept unless you tick the box to remove
 them.
+<br><br>
+Started from RecompLauncher, the game keeps them (and its log and shader cache) in the
+<code>recompdata</code> folder inside its game folder instead, where the launcher backs them up.
+Saves made before that stay in <code>%LOCALAPPDATA%\TTT2Recomp</code> and aren't moved over.
 </details>
 
 <details>
