@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "keyboard_keys.h"
+#include "user_data.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -32,10 +33,8 @@ std::mutex g_writeMutex;
 std::string IniPath()
 {
     if (const char* e = std::getenv("TTT2_SETTINGS_INI"); e && *e) return e;
-    char dir[MAX_PATH];
-    const DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", dir, sizeof(dir));
-    std::string path = (n && n < sizeof(dir)) ? std::string(dir) : std::string(".");
-    path += "\\TTT2Recomp";
+    const std::string base = UserDataDirA();
+    const std::string path = base.empty() ? std::string(".\\TTT2Recomp") : base.substr(0, base.size() - 1);
     CreateDirectoryA(path.c_str(), nullptr);
     return path + "\\settings.ini";
 }

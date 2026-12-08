@@ -58,6 +58,19 @@ static const wchar_t kImageName[]    = L"game\\tekken.img";
 
 // ---------------------------------------------------------------- shared state
 
+// --prepare: one line on standard output, in UTF-8 (the launcher reads the step's output as UTF-8).
+static void PrintLine(const std::wstring& s) {
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) return;
+    const std::wstring w = s + L"\n";
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return;
+    std::string utf8((size_t)n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &utf8[0], n, nullptr, nullptr);
+    DWORD put = 0;
+    WriteFile(out, utf8.data(), (DWORD)utf8.size(), &put, nullptr);
+}
+
 struct InstallJob {
     HWND         dlg = nullptr;
     std::wstring iso, tu, dest, dlc;            // dlc: optional (a folder or one package)
@@ -73,6 +86,8 @@ struct InstallJob {
     bool         ok = false;
     std::wstring error;
     HANDLE       log = INVALID_HANDLE_VALUE;   // /silent only
+    bool         launcher = false;             // --prepare: progress lines on standard output, no uninstaller or registry
+    const char*  badInput = nullptr;           // --prepare: "game" or "update" when that file is the wrong one
     std::vector<std::wstring> written;         // files this run created, removed again on failure
 
     void Set(int p, const std::wstring& s) {
@@ -81,6 +96,10 @@ struct InstallJob {
         LeaveCriticalSection(&lock);
         if (dlg) {
             PostMessageW(dlg, WM_APP_PROGRESS, 0, 0);
+        } else if (launcher) {
+            wchar_t head[32];
+            swprintf_s(head, L"progress %d.%02d ", p >= 100 ? 1 : 0, p >= 100 ? 0 : (p < 0 ? 0 : p));
+            PrintLine(head + s);
         } else if (log != INVALID_HANDLE_VALUE) {
             std::wstring w = s + L"\r\n";
             int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -241,6 +260,43 @@ static bool Fail(InstallJob* job, const std::wstring& why) {
     return false;
 }
 
+// --prepare: game\ttt2-build.txt, two lines. "data build N": game\ was built from the disc to the end. "port <version>":
+// our files and the shaders are this release's. The full build removes it before it starts and writes it after it
+// finishes, so a build that was cut short never looks finished. A new release's update of our files and the shaders
+// rewrites it (the new port line) only after both are done, so a cut-short update is redone, without the disc, by
+// the next run. Bump kDataBuild when what lands in game\ changes: the next release then builds game\ again from the
+// player's copy.
+static const wchar_t kBuildMarker[] = L"game\\ttt2-build.txt";
+static const char    kDataBuild[]   = "data build 1";
+static const char    kPortLine[]    = "port " TTT2_VERSION_STR;
+
+static bool WriteBuildMarker(const std::wstring& dest) {
+    const std::string text = std::string(kDataBuild) + "\r\n" + kPortLine + "\r\n";
+    return WriteBytes(dest + L"\\" + kBuildMarker, text.data(), text.size());
+}
+
+// True when game\ is built (this data build). `portCurrent`: the marker's port line is this release's too.
+static bool ReadBuildMarker(const std::wstring& dest, bool& portCurrent) {
+    portCurrent = false;
+    HANDLE h = CreateFileW((dest + L"\\" + kBuildMarker).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    char buf[128] = {};
+    DWORD got = 0;
+    ReadFile(h, buf, sizeof buf - 1, &got, nullptr);
+    CloseHandle(h);
+    const std::string text(buf, got), data = std::string(kDataBuild) + "\r\n", port = std::string(kPortLine) + "\r\n";
+    if (text.compare(0, data.size(), data) != 0) return false;
+    portCurrent = text.compare(data.size(), std::string::npos, port) == 0;
+    return true;
+}
+
+// The same, for a disc image ("game") or title update ("update") that is the wrong file: --prepare names it.
+static bool FailInput(InstallJob* job, const char* input, const std::wstring& why) {
+    job->badInput = input;
+    return Fail(job, why);
+}
+
 struct Planned { const IsoEntry* entry; uint64_t outBytes; bool expand; };
 
 // The game's pixel shaders into the player's shader cache now, so play never waits for one to compile
@@ -385,27 +441,27 @@ static bool RunInstall(InstallJob* job) {
 
     job->Set(1, L"Reading the disc image\x2026");
     XdvdfsImage img;
-    if (!img.Open(job->iso.c_str(), err)) return Fail(job, Widen(err));
+    if (!img.Open(job->iso.c_str(), err)) return FailInput(job, "game", Widen(err));
 
     // Identity: the base executable must be the retail one the port was built from - the title
     // update is a delta against it and the image check below would fail anyway.
     const IsoEntry* xexEntry = img.Find("Default.xex");
     std::vector<uint8_t> baseXex;
     if (!xexEntry || !img.ReadEntry(*xexEntry, baseXex))
-        return Fail(job, L"That disc image is not Tekken Tag Tournament 2 (no Default.xex).");
+        return FailInput(job, "game", L"That disc image is not Tekken Tag Tournament 2 (no Default.xex).");
     if (Sha1Hex(baseXex.data(), baseXex.size()) != kBaseXexSha1)
-        return Fail(job, L"That disc image is not the Tekken Tag Tournament 2 (USA, Europe) retail disc this port "
+        return FailInput(job, "game", L"That disc image is not the Tekken Tag Tournament 2 (USA, Europe) retail disc this port "
                          L"was made for, or the image is damaged.");
 
     job->Set(2, L"Reading the title update\x2026");
     StfsPackage tu;
     std::vector<uint8_t> xexp, tuArchive, tuIndex;
-    if (!OpenTitleUpdate(job->tu, tu, xexp, why)) return Fail(job, why);
+    if (!OpenTitleUpdate(job->tu, tu, xexp, why)) return FailInput(job, "update", why);
     if (!tu.ReadFile("data100.bin", tuArchive) || !tu.ReadFile("data100.ofs", tuIndex))
-        return Fail(job, L"The title update file is incomplete or damaged.");
+        return FailInput(job, "update", L"The title update file is incomplete or damaged.");
     const uint64_t tuExpanded = RecordExpandedSize(tuIndex);
     if (tuArchive.size() < 16 || !IsLzxContainer(tuArchive.data()) || !tuExpanded)
-        return Fail(job, L"The title update file is incomplete or damaged.");
+        return FailInput(job, "update", L"The title update file is incomplete or damaged.");
 
     std::vector<DlcPackage> dlcs;
     if (!job->dlc.empty()) {
@@ -421,14 +477,14 @@ static bool RunInstall(InstallJob* job) {
     // dashboard's, not the game's). Compressed archives are expanded to the size nrfo.bin gives.
     const IsoEntry* nrfoEntry = img.Find("nrfo.bin");
     std::vector<uint8_t> nrfo;
-    if (!nrfoEntry || !img.ReadEntry(*nrfoEntry, nrfo)) return Fail(job, L"The disc image is incomplete (no nrfo.bin).");
+    if (!nrfoEntry || !img.ReadEntry(*nrfoEntry, nrfo)) return FailInput(job, "game", L"The disc image is incomplete (no nrfo.bin).");
     std::vector<std::string> archives;
     for (const IsoEntry& e : img.Entries())
         if (!e.dir && e.path.find('\\') == std::string::npos && e.path.size() == 11 &&
             _strnicmp(e.path.c_str(), "data", 4) == 0 && _stricmp(e.path.c_str() + 7, ".bin") == 0)
             archives.push_back(e.path);
     std::sort(archives.begin(), archives.end(), [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
-    if (archives.size() != 42) return Fail(job, L"The disc image is incomplete (expected 42 game archives).");
+    if (archives.size() != 42) return FailInput(job, "game", L"The disc image is incomplete (expected 42 game archives).");
     const auto sizes = ArchiveSizes(nrfo, archives);
 
     std::vector<Planned> plan;
@@ -440,7 +496,7 @@ static bool RunInstall(InstallJob* job) {
         Planned p{ &e, e.size, false };
         const auto it = sizes.find(e.path);
         if (e.size >= 16 && IsLzxContainer(head)) {
-            if (it == sizes.end() || !it->second) return Fail(job, L"The disc image does not match the expected game data.");
+            if (it == sizes.end() || !it->second) return FailInput(job, "game", L"The disc image does not match the expected game data.");
             p.outBytes = it->second;
             p.expand = true;
         }
@@ -513,6 +569,15 @@ static bool RunInstall(InstallJob* job) {
 
     if (!PrepareShaders(job, 82, 92)) return Fail(job, L"Installation cancelled.");
     if (!PrepareShaders(job, 92, 97, true)) return Fail(job, L"Installation cancelled.");
+
+    // --prepare: RecompLauncher removes the game itself, so no uninstaller, no shortcuts and no Add or remove
+    // programs entry (HKLM, which needs administrator rights). The finished marker is written last.
+    if (job->launcher) {
+        if (!WriteBuildMarker(job->dest)) return Fail(job, L"Could not write to the install folder (the disk may be full).");
+        job->ok = true;
+        job->Set(100, L"Done.");
+        return true;
+    }
 
     job->Set(98, L"Creating shortcuts\x2026");
     wchar_t self[MAX_PATH];
@@ -891,6 +956,85 @@ static bool HasArg(const wchar_t* cmdline, const wchar_t* flag) {
     return c.find(flag) != std::wstring::npos;
 }
 
+// --prepare --game=<disc.iso> --title-update=<TU file or folder> --out=<folder>: RecompLauncher's setup step
+// (port/LAUNCHER.md). The same install as /silent, with no window and no question: "progress <0..1> <text>" lines
+// on standard output, the reason for a failure last, and "wrong-input game|update <reason>" when a file the player
+// picked is the wrong one. It runs again after every new release, so it builds only what is missing:
+//   - game\ built to the end (kBuildMarker), its port line this release's and this release's game exe in place:
+//     nothing to do;
+//   - game\ built, our files from another release (or their update cut short): only our files and the shaders
+//     again, no disc needed;
+//   - otherwise: the whole install, from the disc image and Title Update 3.
+// It never writes HKLM, makes shortcuts or copies an uninstaller, so it needs no administrator rights. One run at a
+// time: <folder>\ttt2-setup.lock is held open (no sharing, deleted on close) while it runs. The system closes it
+// when the step ends however it ends, so a cancelled run never leaves the next one locked out; what a cut-short
+// full build left in game\ has no marker and is written over by the next build.
+static int RunPrepare() {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::wstring iso, tu, dest;
+    auto value = [](const wchar_t* arg, const wchar_t* name, std::wstring& out) {
+        const size_t n = wcslen(name);
+        if (_wcsnicmp(arg, name, n) != 0) return;
+        out = arg + n;
+    };
+    for (int i = 1; i < argc; ++i) {
+        value(argv[i], L"--game=", iso);
+        value(argv[i], L"--title-update=", tu);
+        value(argv[i], L"--out=", dest);
+    }
+    if (argv) LocalFree(argv);
+    while (dest.size() > 3 && (dest.back() == L'\\' || dest.back() == L'/')) dest.pop_back();
+    if (dest.empty()) {
+        PrintLine(L"usage: ttt2_setup_probe.exe --prepare --game=<disc.iso> --title-update=<TU file or folder> --out=<folder>");
+        return 2;
+    }
+
+    const HANDLE lock = CreateFileW((dest + L"\\ttt2-setup.lock").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (lock == INVALID_HANDLE_VALUE) {
+        PrintLine(GetLastError() == ERROR_SHARING_VIOLATION
+                      ? L"The game is already being set up. Wait for that to finish, then try again."
+                      : L"Could not write to the game's folder.");
+        return 1;
+    }
+
+    InitializeCriticalSection(&g_job.lock);
+    g_job.dlg = nullptr;
+    g_job.launcher = true;
+    g_job.iso = iso;
+    g_job.tu = tu;
+    g_job.dest = dest;
+    g_job.scDesktop = g_job.scStartMenu = false;
+    int rc = 1;
+    bool portCurrent = false;
+    const bool built = ReadBuildMarker(dest, portCurrent) && LooksLikeInstall(dest);
+    if (built && portCurrent && InstalledExeMatches(dest.c_str())) {
+        PrintLine(L"progress 1 Already built");
+        rc = 0;
+    } else if (built) {
+        // A new release (or an update of it that was cut short): the game files from the disc stay as they are, and
+        // the marker keeps the old port line until our files and the shaders are done.
+        g_job.Set(1, L"Updating the game\x2026");
+        std::string err;
+        if (!WritePayload(dest.c_str(), err)) PrintLine(Widen(err));
+        else if (PrepareShaders(&g_job, 10, 55) && PrepareShaders(&g_job, 55, 97, true) && WriteBuildMarker(dest)) {
+            g_job.Set(100, L"Done.");
+            rc = 0;
+        } else PrintLine(L"Could not write to the game's folder (the disk may be full).");
+    } else if (iso.empty() || tu.empty()) {
+        if (iso.empty()) PrintLine(L"wrong-input game Choose your Tekken Tag Tournament 2 disc image (.iso) to build the game from.");
+        else PrintLine(L"wrong-input update Choose Title Update 3 (TU_174Q22P_0000008000000.00000000000O2) or the folder holding it.");
+    } else {
+        DeleteFileW((dest + L"\\" + kBuildMarker).c_str());   // the full build: no marker until it is done
+        if (Install(&g_job)) rc = 0;
+        else if (g_job.badInput) PrintLine(L"wrong-input " + Widen(g_job.badInput) + L" " + g_job.error);
+        else PrintLine(g_job.error);
+    }
+    CloseHandle(lock);
+    return rc;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
     INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);
@@ -906,6 +1050,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
     const bool amUninstaller = _wcsicmp(selfName, kUninstallExe) == 0 || HasArg(cmdline, L"/uninstall");
 
     int rc = 0;
+    // --prepare: RecompLauncher's setup step (RunPrepare above). Checked as a whole argument, before anything else.
+    {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        bool prepare = false;
+        for (int i = 1; i < argc && !prepare; ++i) prepare = _wcsicmp(argv[i], L"--prepare") == 0;
+        if (argv) LocalFree(argv);
+        if (prepare) {
+            rc = RunPrepare();
+            CoUninitialize();
+            return rc;
+        }
+    }
     // /silent <disc.iso> <title update> <install folder> [dlc folder]: the same install with no UI and
     // a log next to the exe (scripted tests; unattended installs). "-" for both game files: the DLC only.
     if (HasArg(cmdline, L"/silent")) {

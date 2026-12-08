@@ -5,6 +5,7 @@
 #include "community_net.h"
 #include "net_transport.h"
 #include "steam_net.h"
+#include "user_data.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -32,9 +33,9 @@ std::shared_ptr<community::Client> Server() { return net::Community(); }
 
 std::filesystem::path Folder()
 {
-    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
-    std::filesystem::path p = local && *local ? std::filesystem::path(local) : std::filesystem::temp_directory_path();
-    return p / L"TTT2Recomp" / L"net" / L"sessions";
+    const std::wstring base = UserDataDir();
+    std::filesystem::path p = !base.empty() ? std::filesystem::path(base) : std::filesystem::temp_directory_path() / L"TTT2Recomp";
+    return p / L"net" / L"sessions";
 }
 std::filesystem::path FileOf(uint64_t id)
 {

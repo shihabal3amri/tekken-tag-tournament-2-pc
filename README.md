@@ -15,6 +15,10 @@
 </p>
 
 <p align="center">
+  <a href="https://recomplauncher.com/game/tekken-tag-tournament-2-pc"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/github/v/release/shihabal3amri/tekken-tag-tournament-2-pc?style=flat-square&label=latest&color=e85c1c" alt="Latest version">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 | 11">
   <img src="https://img.shields.io/badge/DirectX-11-2b2b2b?style=flat-square" alt="DirectX 11">
@@ -366,6 +370,10 @@ the game.
 Saves, profiles and settings are in <code>%LOCALAPPDATA%\TTT2Recomp</code>. To uninstall, use
 <b>Settings → Apps → Installed apps</b>. Your saves are kept unless you tick the box to remove
 them.
+<br><br>
+Started from RecompLauncher, the game keeps them (and its log and shader cache) in the
+<code>recompdata</code> folder inside its game folder instead, where the launcher backs them up.
+Saves made before that stay in <code>%LOCALAPPDATA%\TTT2Recomp</code> and aren't moved over.
 </details>
 
 <details>

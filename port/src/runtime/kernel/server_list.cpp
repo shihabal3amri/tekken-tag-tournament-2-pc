@@ -15,6 +15,7 @@
 #include <wincrypt.h>
 #include <bcrypt.h>
 #include "server_list.h"
+#include "user_data.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -65,8 +66,8 @@ std::string FilePath()
     if (const char* e = std::getenv("TTT2_SERVERS_INI")) return e;
     // Tests with their own save folder keep their own server list there (never the player's).
     if (const char* saves = std::getenv("TTT2_SAVE_ROOT"); saves && *saves) return std::string(saves) + "\\servers.ini";
-    const char* local = std::getenv("LOCALAPPDATA");
-    return std::string(local && *local ? local : ".") + "\\TTT2Recomp\\servers.ini";
+    const std::string base = UserDataDirA();
+    return (base.empty() ? std::string(".\\TTT2Recomp\\") : base) + "servers.ini";
 }
 
 std::string Protect(const std::string& plain)

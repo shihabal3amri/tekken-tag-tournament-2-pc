@@ -13,6 +13,7 @@
 #include "profiles.h"
 #include "steam_net.h"
 #include "title_server.h"
+#include "user_data.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -290,8 +291,8 @@ void ReceiveLoop()
 std::string KnownServersFile()
 {
     if (const char* e = std::getenv("TTT2_KNOWN_SERVERS")) return e;
-    const char* local = std::getenv("LOCALAPPDATA");
-    return std::string(local && *local ? local : ".") + "\\TTT2Recomp\\community\\known_servers.txt";
+    const std::string base = UserDataDirA();
+    return (base.empty() ? std::string(".\\TTT2Recomp\\") : base) + "community\\known_servers.txt";
 }
 
 namespace {
