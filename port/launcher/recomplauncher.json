@@ -2,23 +2,35 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "repo": "shihabal3amri/tekken-tag-tournament-2-pc",
-  "game": {
-    "kind": "iso",
-    "label": "Your Tekken Tag Tournament 2 (USA, Europe) Xbox 360 disc image (.iso).",
-    "check": { "xdvdfs": "default.xex" },
-    "update": {
-      "into": "title-update",
-      "label": "Your Title Update 3 file, or the folder that holds it.",
-      "accepts": "file or folder"
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Tekken Tag Tournament 2 (USA, Europe) Xbox 360 disc image (.iso).",
+      "formats": [{ "type": "file", "extensions": ["iso"], "requires": ["update"] }],
+      "check": { "ids": ["4E4D0859"] }
+    },
+    {
+      "id": "update",
+      "label": "Your Title Update 3 (TU_174Q22P_0000008000000.00000000000O2), or the folder holding it.",
+      "help": "The game's last title update, version 0.0.3.2. In a folder of several updates, Title Update 3 is picked.",
+      "role": "update",
+      "formats": [{ "type": "file" }, { "type": "folder" }]
     }
-  },
+  ],
   "prepare": {
     "program": ["ttt2_setup_probe.exe"],
-    "args": ["/silent", "{game}", "{install}/title-update", "{install}"],
+    "args": ["--prepare", "--game={input:game}", "--title-update={input:update}", "--out={install}"],
     "label": "Building the game from your disc",
-    "timeout": 1800
+    "done": ["{install}/game/ttt2-build.txt"],
+    "keeps_copy": true
   },
   "start": {
     "program": ["Tekken Tag Tournament 2.exe"]
+  },
+  "folders": {
+    "game": [{ "path": "{install}/game" }]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } }
   }
 }
