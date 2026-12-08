@@ -27,8 +27,11 @@
   "start": {
     "program": ["Tekken Tag Tournament 2.exe"]
   },
+  "saves": ["{data}/saves", "{data}/settings.ini"],
   "folders": {
-    "game": [{ "path": "{install}/game" }]
+    "game": [{ "path": "{install}/game" }],
+    "logs": [{ "path": "{data}" }],
+    "cache": [{ "path": "{data}/cache" }]
   },
   "system": {
     "windows": { "version": "10", "graphics": { "d3d11": "11_0" } }
