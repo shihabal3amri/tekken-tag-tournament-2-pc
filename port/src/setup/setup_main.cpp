@@ -260,27 +260,35 @@ static bool Fail(InstallJob* job, const std::wstring& why) {
     return false;
 }
 
-// --prepare: game\ttt2-build.txt says game\ was built to the end. Removed before a build starts and written after
-// it finishes, so a build that was cut short never looks finished. Bump kDataBuild when what lands in game\ changes:
-// the next release then builds it again from the player's copy.
+// --prepare: game\ttt2-build.txt, two lines. "data build N": game\ was built from the disc to the end. "port <version>":
+// our files and the shaders are this release's. The full build removes it before it starts and writes it after it
+// finishes, so a build that was cut short never looks finished. A new release's update of our files and the shaders
+// rewrites it (the new port line) only after both are done, so a cut-short update is redone, without the disc, by
+// the next run. Bump kDataBuild when what lands in game\ changes: the next release then builds game\ again from the
+// player's copy.
 static const wchar_t kBuildMarker[] = L"game\\ttt2-build.txt";
 static const char    kDataBuild[]   = "data build 1";
+static const char    kPortLine[]    = "port " TTT2_VERSION_STR;
 
 static bool WriteBuildMarker(const std::wstring& dest) {
-    const std::string text = std::string(kDataBuild) + "\r\nport " TTT2_VERSION_STR "\r\n";
+    const std::string text = std::string(kDataBuild) + "\r\n" + kPortLine + "\r\n";
     return WriteBytes(dest + L"\\" + kBuildMarker, text.data(), text.size());
 }
 
-static bool BuildMarkerCurrent(const std::wstring& dest) {
+// True when game\ is built (this data build). `portCurrent`: the marker's port line is this release's too.
+static bool ReadBuildMarker(const std::wstring& dest, bool& portCurrent) {
+    portCurrent = false;
     HANDLE h = CreateFileW((dest + L"\\" + kBuildMarker).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
-    char buf[64] = {};
+    char buf[128] = {};
     DWORD got = 0;
     ReadFile(h, buf, sizeof buf - 1, &got, nullptr);
     CloseHandle(h);
-    const size_t n = strlen(kDataBuild);
-    return got >= n + 2 && memcmp(buf, kDataBuild, n) == 0 && buf[n] == '\r';
+    const std::string text(buf, got), data = std::string(kDataBuild) + "\r\n", port = std::string(kPortLine) + "\r\n";
+    if (text.compare(0, data.size(), data) != 0) return false;
+    portCurrent = text.compare(data.size(), std::string::npos, port) == 0;
+    return true;
 }
 
 // The same, for a disc image ("game") or title update ("update") that is the wrong file: --prepare names it.
@@ -952,13 +960,15 @@ static bool HasArg(const wchar_t* cmdline, const wchar_t* flag) {
 // (port/LAUNCHER.md). The same install as /silent, with no window and no question: "progress <0..1> <text>" lines
 // on standard output, the reason for a failure last, and "wrong-input game|update <reason>" when a file the player
 // picked is the wrong one. It runs again after every new release, so it builds only what is missing:
-//   - game\ built to the end (kBuildMarker) and this release's game exe in place: nothing to do;
-//   - game\ built, exe from another release: only our files and the shaders again, no disc needed;
+//   - game\ built to the end (kBuildMarker), its port line this release's and this release's game exe in place:
+//     nothing to do;
+//   - game\ built, our files from another release (or their update cut short): only our files and the shaders
+//     again, no disc needed;
 //   - otherwise: the whole install, from the disc image and Title Update 3.
 // It never writes HKLM, makes shortcuts or copies an uninstaller, so it needs no administrator rights. One run at a
 // time: <folder>\ttt2-setup.lock is held open (no sharing, deleted on close) while it runs. The system closes it
 // when the step ends however it ends, so a cancelled run never leaves the next one locked out; what a cut-short
-// build left in game\ has no marker and is written over by the next build.
+// full build left in game\ has no marker and is written over by the next build.
 static int RunPrepare() {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -997,14 +1007,16 @@ static int RunPrepare() {
     g_job.dest = dest;
     g_job.scDesktop = g_job.scStartMenu = false;
     int rc = 1;
-    if (BuildMarkerCurrent(dest) && LooksLikeInstall(dest) && InstalledExeMatches(dest.c_str())) {
+    bool portCurrent = false;
+    const bool built = ReadBuildMarker(dest, portCurrent) && LooksLikeInstall(dest);
+    if (built && portCurrent && InstalledExeMatches(dest.c_str())) {
         PrintLine(L"progress 1 Already built");
         rc = 0;
-    } else if (BuildMarkerCurrent(dest) && LooksLikeInstall(dest)) {
-        // A new release: the game files from the disc stay as they are.
+    } else if (built) {
+        // A new release (or an update of it that was cut short): the game files from the disc stay as they are, and
+        // the marker keeps the old port line until our files and the shaders are done.
         g_job.Set(1, L"Updating the game\x2026");
         std::string err;
-        DeleteFileW((dest + L"\\" + kBuildMarker).c_str());
         if (!WritePayload(dest.c_str(), err)) PrintLine(Widen(err));
         else if (PrepareShaders(&g_job, 10, 55) && PrepareShaders(&g_job, 55, 97, true) && WriteBuildMarker(dest)) {
             g_job.Set(100, L"Done.");
@@ -1013,10 +1025,10 @@ static int RunPrepare() {
     } else if (iso.empty() || tu.empty()) {
         if (iso.empty()) PrintLine(L"wrong-input game Choose your Tekken Tag Tournament 2 disc image (.iso) to build the game from.");
         else PrintLine(L"wrong-input update Choose Title Update 3 (TU_174Q22P_0000008000000.00000000000O2) or the folder holding it.");
-    } else if (Install(&g_job)) {
-        rc = 0;
     } else {
-        if (g_job.badInput) PrintLine(L"wrong-input " + Widen(g_job.badInput) + L" " + g_job.error);
+        DeleteFileW((dest + L"\\" + kBuildMarker).c_str());   // the full build: no marker until it is done
+        if (Install(&g_job)) rc = 0;
+        else if (g_job.badInput) PrintLine(L"wrong-input " + Widen(g_job.badInput) + L" " + g_job.error);
         else PrintLine(g_job.error);
     }
     CloseHandle(lock);
