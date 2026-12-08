@@ -30,7 +30,6 @@
   "saves": ["{data}/saves", "{data}/settings.ini"],
   "folders": {
     "game": [{ "path": "{install}/game" }],
-    "logs": [{ "path": "{data}" }],
     "cache": [{ "path": "{data}/cache" }]
   },
   "system": {
