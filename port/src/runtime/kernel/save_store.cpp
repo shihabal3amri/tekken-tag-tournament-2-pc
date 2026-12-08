@@ -4,6 +4,7 @@
 #include "save_store.h"
 #include "log_utf8.h"
 #include "profiles.h"
+#include "user_data.h"
 #include <cwchar>
 #include <cstdio>
 #include <algorithm>
@@ -55,9 +56,9 @@ uint32_t Root(std::filesystem::path& root)
 {
     // An override is useful for repeatable tests and portable installations.
     const wchar_t* overridePath=_wgetenv(L"TTT2_SAVE_ROOT");
-    const wchar_t* local=_wgetenv(L"LOCALAPPDATA");
+    const std::wstring base=UserDataDir();
     if(overridePath&&*overridePath)root=overridePath;
-    else if(local&&*local)root=std::filesystem::path(local)/L"TTT2Recomp"/L"saves";
+    else if(!base.empty())root=std::filesystem::path(base)/L"saves";
     else return ERROR_PATH_NOT_FOUND;
     if(!root.is_absolute())return ERROR_INVALID_NAME;
     const uint64_t xuid=LocalXuid();

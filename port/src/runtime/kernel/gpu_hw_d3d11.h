@@ -21,6 +21,7 @@
 #include "display_settings.h"
 #include "gpu_fps_overlay.h"
 #include "log_utf8.h"
+#include "user_data.h"
 #include <d3d11_1.h>
 #include <d3d11_4.h>
 #include <dxgi1_2.h>
@@ -4462,7 +4463,8 @@ private:
         return code;
     }
 
-    // %LOCALAPPDATA%\TTT2Recomp\shadercache, or TTT2_SHADER_CACHE (tests start from an empty one).
+    // %LOCALAPPDATA%\TTT2Recomp\shadercache ({data}\cache\shadercache under RecompLauncher, user_data.h), or
+    // TTT2_SHADER_CACHE (tests start from an empty one).
     static std::filesystem::path ShaderCacheDirectory()
     {
         char buffer[MAX_PATH] = {};
@@ -4471,9 +4473,9 @@ private:
         if (n && n < MAX_PATH) p = buffer;
         else
         {
-            n = GetEnvironmentVariableA("LOCALAPPDATA", buffer, MAX_PATH);
-            if (!n || n >= MAX_PATH) return {};
-            p = std::filesystem::path(buffer) / "TTT2Recomp" / "shadercache";
+            const std::string base = UserCacheDirA();
+            if (base.empty()) return {};
+            p = std::filesystem::path(base) / "shadercache";
         }
         std::error_code ec;
         std::filesystem::create_directories(p, ec);

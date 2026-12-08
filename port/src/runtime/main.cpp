@@ -7,6 +7,7 @@
 #include "kernel/phys_mirror.h"
 #include "kernel/xma.h"
 #include "kernel/steam_net.h"
+#include "kernel/user_data.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <tlhelp32.h>
@@ -477,10 +478,9 @@ static std::string InstalledLayout(int argc)
     const bool ownLog = errName.size() >= ownLen && _wcsicmp(errName.c_str() + errName.size() - ownLen, kOwnLog) == 0;
     DWORD none = 0;
     const bool redirected = type == FILE_TYPE_DISK && !ownLog && WriteFile(err, "", 0, &none, nullptr);
-    wchar_t local[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH))
+    if (const std::wstring base = UserDataDir(); !base.empty())
     {
-        const std::wstring folder = std::wstring(local) + L"\\TTT2Recomp";
+        const std::wstring folder = base.substr(0, base.size() - 1);
         CreateDirectoryW(folder.c_str(), nullptr);
         bool reopened = false;
         // The last run's log stays as log-previous.txt: a player whose game did not start usually

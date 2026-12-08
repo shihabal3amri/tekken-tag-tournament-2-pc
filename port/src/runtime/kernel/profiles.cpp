@@ -1,6 +1,7 @@
 // Local player profiles - see profiles.h.
 #include "profiles.h"
 #include "log_utf8.h"
+#include "user_data.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -26,10 +27,10 @@ std::atomic<uint32_t> g_generation{ 0 };
 std::filesystem::path File()
 {
     const wchar_t* overridePath = _wgetenv(L"TTT2_SAVE_ROOT");
-    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    const std::wstring base = UserDataDir();
     std::filesystem::path root;
     if (overridePath && *overridePath) root = overridePath;
-    else if (local && *local) root = std::filesystem::path(local) / L"TTT2Recomp" / L"saves";
+    else if (!base.empty()) root = std::filesystem::path(base) / L"saves";
     else return {};
     return root / L"profiles.ini";
 }
